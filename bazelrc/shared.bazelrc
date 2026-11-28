@@ -332,7 +332,7 @@ build --experimental_disk_cache_gc_max_size=50G
 # name it as well as those of remote ones. image.bzl holds the same digest
 # for the execution platforms in buildbuddy/; scripts/check.sh compares
 # them.
-build --remote_default_exec_properties=container-image=docker://ghcr.io/rowkeydb-com/rowkeydb-build-infra@sha256:a544f120db73d9634592e4b9e02e8c853333dbd22f59d376f31af515eecb8758
+build --remote_default_exec_properties=container-image=docker://ghcr.io/rowkeydb-com/rowkeydb-build-infra@sha256:471ffa4c2585a4ac4d9eb6d14841bed4fe129fa3899f3d3b9763ce1a6a54a178
 
 # When an output the build still needs has left the remote cache or the
 # disk cache, run the action that made it again, instead of starting the

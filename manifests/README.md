@@ -15,10 +15,14 @@ repository's releases and compressed with zstd, as `manifest-*.txt.zst`.
 manifest is named by the first eight hexadecimal digits of the digest of
 the linux/amd64 image it describes.
 
-- `manifest-a544f120.txt` describes the image `image.bzl` names,
+- `manifest-471ffa4c.txt` describes the image `image.bzl` names,
+  `sha256:471ffa4c2585a4ac4d9eb6d14841bed4fe129fa3899f3d3b9763ce1a6a54a178`,
+  which `scripts/build-image.sh` builds from `recipe/Dockerfile` at
+  93dbe44, for the release `v0.12.0`.
+- `manifest-a544f120.txt` describes the image of `v0.11.0`,
   `sha256:a544f120db73d9634592e4b9e02e8c853333dbd22f59d376f31af515eecb8758`,
   which `scripts/build-image.sh` builds from `recipe/Dockerfile` at
-  b1432a3, for the release `v0.11.0`.
+  b1432a3.
 - `manifest-c811e741.txt` describes the image of `v0.5.0` to `v0.10.0`,
   `sha256:c811e74114ebedf787178468c9a796e4e37ae7e55f2d2fdc63501ea940c04515`,
   which `scripts/build-image.sh` builds from `recipe/Dockerfile` at
@@ -158,3 +162,46 @@ the recipe makes; and dpkg's `status` and `status-old`, which list the
 new package. The configuration, the extended attributes, the tool
 versions and every other file are the same. It was built once, on a
 GitHub-hosted runner, by the owner's decision of 2026-11-15.
+
+The manifest of the image `471ffa4c` differs from that of `a544f120` in
+the following, and in nothing else: the configuration, the extended
+attributes and the tool versions are the same. It was built on
+GitHub-hosted runners, by the owner's decisions of 2026-11-28, from
+1fbeba1 and from the two commits that corrected the recipe, 3037378 and
+93dbe44. The manifests of the last two builds are equal; the first
+differs from them in the empty directory `/root/.cache/tflint` alone.
+
+- The Debian packages: without maven and default-jdk and the 194
+  packages installed for them alone, among them OpenJDK 21, the
+  desktop, X11, Mesa and sound libraries the full JDK needs, and
+  systemd, systemd-resolved, systemd-timesyncd and dbus; with
+  binfmt-support and libpipeline1, which apt installs because
+  `llvm-19-runtime` and `llvm-21-runtime` recommend
+  `binfmt-support | systemd`.
+- Without the removed packages' files and the files their installation
+  generated: the MIME database; the bytecode of `python3-dbus` and
+  `python3-gi`; their alternatives and the links of them; systemd's and
+  dbus's unit links, records and rc links and the directories
+  `systemd-tmpfiles` makes; the files the JVM writes, the Java trust
+  store among them; fontconfig's cache and log; the caches of GTK, GLib
+  and gdk-pixbuf; and dpkg's trigger interests and stat overrides for
+  them. Without `/opt/maven_cache`.
+- With the files of binfmt-support and libpipeline1, their unit and rc
+  links, and the records `update-binfmts` writes for `llvm-19-runtime`,
+  `llvm-21-runtime` and `python3.12`.
+- Without systemd's and dbus's four accounts and five groups in
+  `/etc/passwd`, `/etc/group`, `/etc/shadow` and `/etc/gshadow`, whose
+  backups are the base image's own; the group `_ssh` has the id 101,
+  where it had 102. Without systemd's entries in `/etc/nsswitch.conf`,
+  `/etc/pam.d/common-session`, pam's records and debconf's list of PAM
+  profiles.
+- `/etc/default/locale` is a file with the same content, where systemd
+  had made it a link to `/etc/locale.conf`. The links that enable
+  gnupg's user sockets name `/lib/systemd/user` in place of
+  `/usr/lib/systemd/user`: without systemctl, deb-systemd-helper makes
+  them itself. Each names the same file.
+- Without `/root/.cache/tflint`, which the recipe no longer lets tflint
+  make.
+- The records of these changes: dpkg's `status`, `status-old` and
+  trigger file, apt's `extended_states`, the linker's cache, and
+  debconf's backups of its database.

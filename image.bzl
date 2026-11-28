@@ -25,10 +25,11 @@ and scripts) are compared with it by scripts/check.sh.
 IMAGE_REPOSITORY = "ghcr.io/rowkeydb-com/rowkeydb-build-infra"
 
 # The linux/amd64 image which scripts/build-image.sh builds from
-# recipe/Dockerfile, tagged v0.11.0. A build without any build cache, on
+# recipe/Dockerfile, tagged v0.12.0. A build without any build cache, on
 # a GitHub-hosted runner, gave this digest. Its manifest differs from that
-# of the image of v0.5.0 only as manifests/README.md states: lld.
-IMAGE_DIGEST_AMD64 = "sha256:a544f120db73d9634592e4b9e02e8c853333dbd22f59d376f31af515eecb8758"
+# of the image of v0.11.0 only as manifests/README.md states: without
+# maven, the JDK and the Maven repository of the HBase tests.
+IMAGE_DIGEST_AMD64 = "sha256:471ffa4c2585a4ac4d9eb6d14841bed4fe129fa3899f3d3b9763ce1a6a54a178"
 
 # The value of the `container-image` execution property.
 IMAGE_AMD64 = "docker://" + IMAGE_REPOSITORY + "@" + IMAGE_DIGEST_AMD64
