@@ -22,8 +22,11 @@
 # consumers' Bazel builds use; from release v0.11.0, the linker lld, from
 # the same apt.llvm.org build as clang; and, from release v0.12.0, the
 # removal of maven, the JDK, the Java trust store and the Maven repository
-# of the HBase tests, which no consumer's build uses. Build it only with
-# scripts/build-image.sh, which pins the builder and its settings.
+# of the HBase tests, which no consumer's build uses, with systemd and
+# dbus, which only the JDK's packages brought in, and binfmt-support in
+# systemd's place among the packages llvm's runtime recommends. Build it
+# only with scripts/build-image.sh, which pins the builder and its
+# settings.
 
 # The versions of the compilers and of the tools the recipe downloads,
 # each download beside its SHA-256. golangci-lint, which Go builds, is
@@ -90,9 +93,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # base image has no CA certificates, so this first step reaches the
 # snapshot without checking its certificate; apt checks every package
 # against the archive's signed release files all the same. The last apt
-# step restores the archive's own addresses. The four accounts the
-# packages create record the day of the build as that of their last
-# password change, so they are given the day the build stands for.
+# step restores the archive's own addresses.
 ARG UBUNTU_SNAPSHOT
 ARG GCC_VERSION
 RUN : "${SOURCE_DATE_EPOCH:?is not set}" \
@@ -127,17 +128,12 @@ RUN : "${SOURCE_DATE_EPOCH:?is not set}" \
     zstd \
     cmake \
     ninja-build \
-    && sed -i -E \
-        "s/^(messagebus|systemd-network|systemd-resolve|systemd-timesync):([^:]*):[0-9]*:/\1:\2:$((SOURCE_DATE_EPOCH / 86400)):/" \
-        /etc/shadow /etc/shadow- \
     && update-alternatives --install /usr/bin/gcc gcc "/usr/bin/gcc-${GCC_VERSION}" 100 \
     && update-alternatives --install /usr/bin/g++ g++ "/usr/bin/g++-${GCC_VERSION}" 100 \
     && ln -sf "gcov-${GCC_VERSION}" /usr/bin/gcov \
     && ln -sf "cpp-${GCC_VERSION}" /usr/bin/cpp \
     && rm -rf /var/lib/apt/lists/* /var/log/apt/* /var/log/dpkg.log \
         /var/log/alternatives.log /var/cache/ldconfig/aux-cache \
-        /var/cache/fontconfig/*.cache-* /run/systemd/resolve/stub-resolv.conf \
-        /var/lib/dbus/machine-id \
     && : > /etc/machine-id
 
 # This repository's release that holds the input no other place is sure to
