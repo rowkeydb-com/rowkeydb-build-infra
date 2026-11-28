@@ -300,8 +300,10 @@ RUN --mount=type=bind,source=recipe/requirements.txt,target=/tmp/requirements.tx
 # Bazel, at the version .bazelversion names, held by Bazelisk in the image
 # so that no run downloads it. Bazelisk reads .bazelversion only in a
 # workspace, so the version is read from it here. The tools are then run
-# once to check them, without letting Python write bytecode; the records
-# of their runs and version checks are removed.
+# once to check them, without letting Python write bytecode, and tflint
+# without asking GitHub for its latest release: it makes its cache's
+# directory only when GitHub answers, so the image would depend on the
+# answer. The records of the other runs and version checks are removed.
 ENV BAZELISK_HOME=/opt/bazelisk
 COPY --chmod=644 .bazelversion /workspace/.bazelversion
 ARG BAZEL_SHA256
@@ -311,9 +313,10 @@ RUN USE_BAZEL_VERSION="$(cat /workspace/.bazelversion)" \
     && chmod -R a+rwX /opt/bazelisk \
     && export PYTHONDONTWRITEBYTECODE=1 \
     && clang --version && clang-format --version && shellcheck --version && typos --version \
-    && go version && terraform --version && tflint --version && trivy --version \
+    && go version && terraform --version \
+    && TFLINT_DISABLE_VERSION_CHECK=1 tflint --version && trivy --version \
     && golangci-lint --version && pytest --version \
-    && rm -rf /root/.cache/tflint/version_check_cache.json /root/.config/go/telemetry \
+    && rm -rf /root/.config/go/telemetry \
         /root/.terraform.d/checkpoint_cache /root/.terraform.d/checkpoint_signature
 
 # apt.llvm.org's repository as the adopted image lists it, written after
