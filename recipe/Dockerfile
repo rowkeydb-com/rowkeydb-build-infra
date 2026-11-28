@@ -19,23 +19,22 @@
 # design/shared_build_architecture.md lists for the rebuild and for the
 # later changes: the MSan libraries built from the compiler's own LLVM
 # release, gcov and cpp from the same GCC as gcc and g++, and the Go the
-# consumers' Bazel builds use; and, from release v0.11.0, the linker lld,
-# from the same apt.llvm.org build as clang. Build it only with
+# consumers' Bazel builds use; from release v0.11.0, the linker lld, from
+# the same apt.llvm.org build as clang; and, from release v0.12.0, the
+# removal of maven, the JDK, the Java trust store and the Maven repository
+# of the HBase tests, which no consumer's build uses. Build it only with
 # scripts/build-image.sh, which pins the builder and its settings.
 
 # The versions of the compilers and of the tools the recipe downloads,
-# each download beside its SHA-256, and the JDK's exact package versions.
-# golangci-lint, which Go builds, is fixed by Go's checksum database
-# instead. The compilers' arguments name major versions, whose builds the
-# Ubuntu snapshot and recipe/llvm-debs.sha256 fix. The other pins are the
-# base image, on the FROM line below; Bazel's version, in .bazelversion;
-# the apt.llvm.org packages, whose major versions CLANG_VERSION and
-# CLANG_TOOLS_VERSION must name, in recipe/llvm-debs.sha256 and the
-# release LLVM_INPUTS names, with their repository's lists in
-# recipe/files; the Python tools, in recipe/requirements.txt; the Maven
-# repository's checksum, at its step; and the Java trust store,
-# recipe/files/java-cacerts, which must hold the certificates of the
-# snapshot's ca-certificates.
+# each download beside its SHA-256. golangci-lint, which Go builds, is
+# fixed by Go's checksum database instead. The compilers' arguments name
+# major versions, whose builds the Ubuntu snapshot and
+# recipe/llvm-debs.sha256 fix. The other pins are the base image, on the
+# FROM line below; Bazel's version, in .bazelversion; the apt.llvm.org
+# packages, whose major versions CLANG_VERSION and CLANG_TOOLS_VERSION
+# must name, in recipe/llvm-debs.sha256 and the release LLVM_INPUTS names,
+# with their repository's lists in recipe/files; and the Python tools, in
+# recipe/requirements.txt.
 # scripts/build-image.sh takes SOURCE_DATE_EPOCH from UBUNTU_SNAPSHOT.
 # trivy reads TRIVY_VERSION as its --version switch, which ignores a value
 # that is not true or false; the recipe runs trivy only with --version.
@@ -43,8 +42,6 @@ ARG UBUNTU_SNAPSHOT=20261001T055000Z
 ARG GCC_VERSION=14
 ARG CLANG_VERSION=19
 ARG CLANG_TOOLS_VERSION=21
-ARG DEFAULT_JDK_VERSION=2:1.21-75+exp1
-ARG OPENJDK_VERSION=21.0.12.1+1-1~24.04.4
 ARG BAZELISK_VERSION=1.19.0
 ARG BAZELISK_SHA256=d28b588ac0916abd6bf02defb5433f6eddf7cba35ffa808eabb65a44aab226f7
 ARG BAZEL_SHA256=ca189f994f632c91c275443b8571652e3ea190fc2437a5798121ba7e5a9a2f29
@@ -93,19 +90,12 @@ ENV DEBIAN_FRONTEND=noninteractive
 # base image has no CA certificates, so this first step reaches the
 # snapshot without checking its certificate; apt checks every package
 # against the archive's signed release files all the same. The last apt
-# step restores the archive's own addresses. The JDK is named by its exact
-# version, and the OpenJDK it brings is checked. The four accounts the
+# step restores the archive's own addresses. The four accounts the
 # packages create record the day of the build as that of their last
-# password change, so they are given the day the build stands for. The
-# Java trust store the packages create records the time it was made, so it
-# is replaced by the adopted image's, once the two are seen to hold the
-# same certificates.
+# password change, so they are given the day the build stands for.
 ARG UBUNTU_SNAPSHOT
 ARG GCC_VERSION
-ARG DEFAULT_JDK_VERSION
-ARG OPENJDK_VERSION
-RUN --mount=type=bind,source=recipe/files/java-cacerts,target=/tmp/java-cacerts \
-    : "${SOURCE_DATE_EPOCH:?is not set}" \
+RUN : "${SOURCE_DATE_EPOCH:?is not set}" \
     && cp -p /etc/apt/sources.list.d/ubuntu.sources /tmp/ubuntu.sources \
     && sed -i \
         -e "s#http://archive.ubuntu.com/ubuntu/#https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}/#" \
@@ -126,8 +116,6 @@ RUN --mount=type=bind,source=recipe/files/java-cacerts,target=/tmp/java-cacerts 
     "g++-${GCC_VERSION}" \
     libtool \
     lsb-release \
-    maven \
-    "default-jdk=${DEFAULT_JDK_VERSION}" \
     pkg-config \
     protobuf-compiler \
     python3 \
@@ -139,8 +127,6 @@ RUN --mount=type=bind,source=recipe/files/java-cacerts,target=/tmp/java-cacerts 
     zstd \
     cmake \
     ninja-build \
-    && { [ "$(dpkg-query -W -f '${Version}' openjdk-21-jdk)" = "${OPENJDK_VERSION}" ] \
-        || { echo "openjdk-21-jdk is not ${OPENJDK_VERSION}" >&2; exit 1; }; } \
     && sed -i -E \
         "s/^(messagebus|systemd-network|systemd-resolve|systemd-timesync):([^:]*):[0-9]*:/\1:\2:$((SOURCE_DATE_EPOCH / 86400)):/" \
         /etc/shadow /etc/shadow- \
@@ -148,43 +134,17 @@ RUN --mount=type=bind,source=recipe/files/java-cacerts,target=/tmp/java-cacerts 
     && update-alternatives --install /usr/bin/g++ g++ "/usr/bin/g++-${GCC_VERSION}" 100 \
     && ln -sf "gcov-${GCC_VERSION}" /usr/bin/gcov \
     && ln -sf "cpp-${GCC_VERSION}" /usr/bin/cpp \
-    && { keytool -J-XX:-UsePerfData -list -keystore /etc/ssl/certs/java/cacerts -storepass changeit \
-        > /tmp/made-store || { cat /tmp/made-store >&2; exit 1; }; } \
-    && { keytool -J-XX:-UsePerfData -list -keystore /tmp/java-cacerts -storepass changeit \
-        > /tmp/kept-store || { cat /tmp/kept-store >&2; exit 1; }; } \
-    && grep fingerprint /tmp/made-store | sort > /tmp/made-certificates \
-    && grep fingerprint /tmp/kept-store | sort > /tmp/kept-certificates \
-    && { [ -s /tmp/made-certificates ] \
-        || { echo "keytool listed no certificate in the packages' trust store" >&2; exit 1; }; } \
-    && { cmp -s /tmp/made-certificates /tmp/kept-certificates \
-        || { echo "recipe/files/java-cacerts holds other certificates than the packages' trust store" >&2; exit 1; }; } \
-    && rm /tmp/made-store /tmp/kept-store /tmp/made-certificates /tmp/kept-certificates \
-    && cp /tmp/java-cacerts /etc/ssl/certs/java/cacerts \
     && rm -rf /var/lib/apt/lists/* /var/log/apt/* /var/log/dpkg.log \
         /var/log/alternatives.log /var/cache/ldconfig/aux-cache \
         /var/cache/fontconfig/*.cache-* /run/systemd/resolve/stub-resolv.conf \
         /var/lib/dbus/machine-id \
     && : > /etc/machine-id
 
-# This repository's releases that hold the inputs no other place is sure
-# to keep: the Maven repository below, and the apt.llvm.org packages. A
-# published release takes no new file, so when lld joined the packages
-# they were copied, with it, into a later release, from which the recipe
-# takes them.
-ARG INPUTS=https://github.com/rowkeydb-com/rowkeydb-build-infra/releases/download/image-inputs-20261001
+# This repository's release that holds the input no other place is sure to
+# keep: the apt.llvm.org packages. A published release takes no new file,
+# so when lld joined the packages they were copied, with it, into this
+# release from image-inputs-20261001.
 ARG LLVM_INPUTS=https://github.com/rowkeydb-com/rowkeydb-build-infra/releases/download/image-inputs-20261115
-
-# The Maven repository java-bigtable-hbase 2.18.3 built for the HBase
-# conformance tests, taken from the adopted image with its files' contents
-# and modes unchanged: built again, its jars and Maven's records would
-# carry the date. The archive gives every file the time 1970-01-01. The
-# tests run Maven offline, so it reads no time and cannot fetch what the
-# archive lacks: the archive must hold java-bigtable-hbase at the version
-# rowkeydb's MODULE.bazel fetches.
-RUN curl -fsSL -o /tmp/maven_cache.tar.zst "${INPUTS}/maven_cache.tar.zst" \
-    && echo "4c7a7f12108eadd1b08397d282057071b66e82114af601e45cdf63b7d6f2abc0  /tmp/maven_cache.tar.zst" | sha256sum -c - \
-    && tar --zstd -xf /tmp/maven_cache.tar.zst -C /opt \
-    && rm /tmp/maven_cache.tar.zst
 
 # clang 19, and clang-tidy and clang-format 21: the builds of apt.llvm.org
 # the adopted image holds; and lld 19, from clang 19's build. apt.llvm.org

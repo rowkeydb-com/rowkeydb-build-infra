@@ -45,10 +45,10 @@ It holds:
   modules, empty until one is needed.
 - `recipe/Dockerfile`: the recipe of the image `image.bzl` names, with
   every input pinned, so that two builds give the same image. The inputs
-  no other place is sure to keep are the assets of releases which hold no
-  commit's archive: the Maven repository of the HBase tests, of
-  `image-inputs-20261001`; apt.llvm.org's packages, lld among them, of
-  `image-inputs-20261115`.
+  no other place is sure to keep, apt.llvm.org's packages, lld among
+  them, are the assets of `image-inputs-20261115`, a release which holds
+  no commit's archive. `image-inputs-20261001` holds the Maven repository
+  that the images before `v0.12.0` held.
   `recipe/llvm-debs.sha256` and `recipe/requirements.txt` hold the
   checksums of the packages, and `recipe/files/` the files the recipe
   copies in.
