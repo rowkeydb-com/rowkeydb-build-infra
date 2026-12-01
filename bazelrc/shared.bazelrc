@@ -209,12 +209,18 @@ build:libcxx --linkopt=-lc++abi
 
 # --config clang: the clang toolchain and the compile-time thread-safety
 # analysis. -Wthread-safety checks ABSL_GUARDED_BY, ABSL_LOCKS_REQUIRED,
-# ABSL_ACQUIRED_BEFORE and the related annotations while compiling, and
-# -Werror=thread-safety makes a violation fail the build. `bazel build
-# --config=clang //...` checks the annotations without a sanitizer's cost.
+# ABSL_LOCKS_EXCLUDED and the related annotations while compiling, but not
+# ABSL_ACQUIRED_BEFORE and ABSL_ACQUIRED_AFTER: -Wthread-safety-beta checks
+# those, at each place where a function takes a lock while it holds another
+# whose order they declare. -Werror=thread-safety makes a violation of
+# either fail the build. Neither follows a call through a function object,
+# such as a std::function, whose body is analysed without its caller's
+# locks. `bazel build --config=clang //...` checks the annotations without
+# a sanitizer's cost.
 build:clang --repo_env=CC=clang-19
 build:clang --repo_env=CXX=clang++-19
 build:clang --cxxopt=-Wthread-safety
+build:clang --cxxopt=-Wthread-safety-beta
 build:clang --cxxopt=-Werror=thread-safety
 
 # --config sanitizer: Common settings for all sanitizers.
@@ -247,16 +253,20 @@ build:asan --linkopt=-fsanitize=address
 # build, third-party code included.
 build:asan --cxxopt=-D_GLIBCXX_SANITIZE_VECTOR
 # The sanitizers' run-time options are given to the tests, not to every
-# action, so that no compilation's key holds them.
-test:asan --test_env=ASAN_OPTIONS=detect_leaks=1:color=always
-test:asan --test_env=LSAN_OPTIONS=report_objects=1
+# action, so that no compilation's key holds them. Every sanitizer's
+# options end with log_path=stdout, which prints its report on standard
+# output: a test that captures standard error, as googletest's
+# CaptureStderr does, would otherwise discard a report raised while it
+# captures, and leave only the test's exit status.
+test:asan --test_env=ASAN_OPTIONS=detect_leaks=1:color=always:log_path=stdout
+test:asan --test_env=LSAN_OPTIONS=report_objects=1:log_path=stdout
 
 # --config tsan: Thread Sanitizer
 build:tsan --config=sanitizer
 build:tsan --config=clang
 build:tsan --copt=-fsanitize=thread
 build:tsan --linkopt=-fsanitize=thread
-test:tsan --test_env=TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:report_atomic_races=0
+test:tsan --test_env=TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:report_atomic_races=0:log_path=stdout
 
 # --config asan-ubsan: Combined Address Sanitizer and UBSan
 # Excludes vptr checks (would need instrumented C++ runtime).
@@ -266,7 +276,7 @@ build:asan-ubsan --copt=-fsanitize=undefined
 build:asan-ubsan --copt=-fno-sanitize=vptr
 build:asan-ubsan --linkopt=-fsanitize=undefined
 build:asan-ubsan --linkopt=-fno-sanitize=vptr
-test:asan-ubsan --test_env=UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+test:asan-ubsan --test_env=UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1:log_path=stdout
 
 # --config msan: Memory Sanitizer (requires instrumented libc++).
 # Instrument memory, track the allocation origins of uninitialized values
@@ -279,7 +289,7 @@ build:msan --copt=-fsanitize-memory-track-origins=1
 build:msan --copt=-fsanitize-memory-use-after-dtor
 build:msan --cxxopt=-std=c++23
 build:msan --linkopt=-fsanitize=memory
-test:msan --test_env=MSAN_OPTIONS=poison_in_dtor=1
+test:msan --test_env=MSAN_OPTIONS=poison_in_dtor=1:log_path=stdout
 
 # Compile and link against libc++ instead of the default libstdc++.
 build:msan --cxxopt=-stdlib=libc++

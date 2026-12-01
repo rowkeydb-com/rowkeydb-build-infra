@@ -19,7 +19,7 @@ shared build options."""
 
 module(
     name = "rowkeydb_build_infra",
-    version = "0.12.1",
+    version = "0.13.0",
     compatibility_level = 1,
 )
 
