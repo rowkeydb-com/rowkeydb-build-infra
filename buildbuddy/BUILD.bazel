@@ -32,7 +32,17 @@ load("//:image.bzl", "IMAGE_AMD64")
 
 package(default_visibility = ["//visibility:public"])
 
-# Builds, the analysis steps, and the tests which need nothing more.
+# Builds, the analysis steps, and the tests. Every test runs in a virtual
+# machine of its own. In BuildBuddy's default container, tests on some
+# executors ran many times slower than on others, past their time limits;
+# and the thread sanitizer turns address randomisation off with
+# personality(), which that container refuses, as Docker's default system
+# call filter does. The properties named `test.` apply to test actions
+# only, so a compilation runs in the container as before. A virtual machine
+# is given only the memory its action asks for, and one which asks for
+# none is given too little, so each test asks for two gigabytes here; a
+# test which needs more asks for it on its target, a request on the target
+# taking precedence over one on the platform.
 platform(
     name = "executor",
     constraint_values = [
@@ -42,31 +52,14 @@ platform(
     exec_properties = {
         "OSFamily": "Linux",
         "container-image": IMAGE_AMD64,
-    },
-)
-
-# The thread sanitizer turns address randomisation off with personality(),
-# which BuildBuddy's default container refuses, as Docker's default system
-# call filter does. Its tests therefore run each in a virtual machine of its
-# own, which allows the call; its builds need no such thing. The properties
-# named `test.` apply to test actions only, so a compilation carries the
-# same properties as under `executor`. A virtual machine is given only the
-# memory its action asks for, and one which asks for none is given too
-# little, so each test asks for two gigabytes here; a test which needs more
-# asks for it on its target, a request on the target taking precedence over
-# one on the platform.
-platform(
-    name = "executor_tests_in_vm",
-    exec_properties = {
         "test.EstimatedMemory": "2GB",
         "test.workload-isolation-type": "firecracker",
     },
-    parents = [":executor"],
 )
 
-# The memory sanitizer's tests run the same way, and its shadow memory
-# makes them need more: each asks for twelve gigabytes here, and a test
-# which needs more asks for it on its target.
+# The memory sanitizer's shadow memory makes its tests need more: each asks
+# for twelve gigabytes here, and a test which needs more asks for it on its
+# target.
 platform(
     name = "executor_msan",
     exec_properties = {

@@ -382,12 +382,12 @@ build:buildbuddy --experimental_profile_include_target_label
 build:buildbuddy --experimental_profile_include_primary_output
 build:buildbuddy --nolegacy_important_outputs
 # The platform every action runs on, from buildbuddy/ in this module, the
-# same in every consumer. --extra_execution_platforms keeps only the last
-# value given, so each sanitizer variant replaces the platform of
-# --config=buildbuddy with its own, whose tests run in virtual machines.
+# same in every consumer; every test runs in a virtual machine.
+# --extra_execution_platforms keeps only the last value given, so the
+# memory sanitizer's variant replaces the platform of --config=buildbuddy
+# with its own, whose tests ask for more memory.
 build:buildbuddy --extra_execution_platforms=@rowkeydb_build_infra//buildbuddy:executor
 build:buildbuddy-tsan --config=buildbuddy
-build:buildbuddy-tsan --extra_execution_platforms=@rowkeydb_build_infra//buildbuddy:executor_tests_in_vm
 build:buildbuddy-msan --config=buildbuddy
 build:buildbuddy-msan --extra_execution_platforms=@rowkeydb_build_infra//buildbuddy:executor_msan
 coverage:buildbuddy --experimental_split_coverage_postprocessing
