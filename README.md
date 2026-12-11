@@ -45,10 +45,13 @@ It holds:
   modules, empty until one is needed.
 - `recipe/Dockerfile`: the recipe of the image `image.bzl` names, with
   every input pinned, so that two builds give the same image. The inputs
-  no other place is sure to keep, apt.llvm.org's packages, lld among
-  them, are the assets of `image-inputs-20261115`, a release which holds
-  no commit's archive. `image-inputs-20261001` holds the Maven repository
-  that the images before `v0.12.0` held.
+  no other place is sure to keep, apt.llvm.org's packages of LLVM 21, are
+  the assets of `image-inputs-20261211`, a release which holds no
+  commit's archive. `image-inputs-20261115` holds the packages of the
+  images of `v0.11.0` to `v0.14.0`, LLVM 19's among them, and
+  `image-inputs-20261001` those of the images the recipe built before
+  `v0.11.0`, and the Maven repository that the images before `v0.12.0`
+  held.
   `recipe/llvm-debs.sha256` and `recipe/requirements.txt` hold the
   checksums of the packages, and `recipe/files/` the files the recipe
   copies in.
@@ -94,10 +97,13 @@ earlier image's apart from the differences `manifests/README.md` lists,
 that of `v0.3.1` differs from `v0.2.0`'s in the MSan libraries and in
 `gcov` and `cpp`, that of `v0.4.0` from `v0.3.1`'s in Go and
 golangci-lint, that of `v0.5.0` from `v0.4.0`'s in Bazel, that of
-`v0.11.0` from `v0.5.0`'s in lld, and that of `v0.12.0` from
-`v0.11.0`'s in lacking maven, the JDK and the Maven repository of the
-HBase tests, as it also lists. Each image is tagged with the name of
-the release that first names it; consumers name it by
+`v0.11.0` from `v0.5.0`'s in lld, that of `v0.12.0` from `v0.11.0`'s
+in lacking maven, the JDK and the Maven repository of the HBase tests,
+and that of `v0.15.0` from `v0.12.0`'s in holding LLVM 21's clang, lld
+and libc++ in place of LLVM 19's, with LLVM 21's libc++ and libc++abi
+built for MSan, TSan, and ASan with UBSan, and in lacking golangci-lint's
+list of versions, as it also lists. Each image is tagged
+with the name of the release that first names it; consumers name it by
 digest, never by tag. rowkeydb moved to the image of `v0.2.0`, then to
 the image `v0.3.2` names, with the one set of options for third-party
 code, and then to `v0.4.0`'s, with Go 1.27.3 inside and outside Bazel;

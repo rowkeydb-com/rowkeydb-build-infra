@@ -15,10 +15,14 @@ repository's releases and compressed with zstd, as `manifest-*.txt.zst`.
 manifest is named by the first eight hexadecimal digits of the digest of
 the linux/amd64 image it describes.
 
-- `manifest-471ffa4c.txt` describes the image `image.bzl` names,
+- `manifest-cc9f664b.txt` describes the image `image.bzl` names,
+  `sha256:cc9f664b3e6036b303b0e8385b79440da901d429b9c7bad7eacd4aec3a96a462`,
+  which `scripts/build-image.sh` builds from `recipe/Dockerfile` as the
+  release `v0.15.0` holds it.
+- `manifest-471ffa4c.txt` describes the image of `v0.12.0` to `v0.14.0`,
   `sha256:471ffa4c2585a4ac4d9eb6d14841bed4fe129fa3899f3d3b9763ce1a6a54a178`,
   which `scripts/build-image.sh` builds from `recipe/Dockerfile` at
-  93dbe44, for the release `v0.12.0`.
+  93dbe44.
 - `manifest-a544f120.txt` describes the image of `v0.11.0`,
   `sha256:a544f120db73d9634592e4b9e02e8c853333dbd22f59d376f31af515eecb8758`,
   which `scripts/build-image.sh` builds from `recipe/Dockerfile` at
@@ -205,3 +209,48 @@ differs from them in the empty directory `/root/.cache/tflint` alone.
 - The records of these changes: dpkg's `status`, `status-old` and
   trigger file, apt's `extended_states`, the linker's cache, and
   debconf's backups of its database.
+
+The manifest of the image `cc9f664b` differs from that of `471ffa4c` in
+the following, and in nothing else: the configuration, the extended
+attributes and the tool versions are the same. It was built twice on
+2026-12-12, on two GitHub-hosted runners, by the owner's decision of
+2026-12-11, and the two builds gave the same digest.
+
+- The Debian packages: without the 20 packages of LLVM 19 (clang 19 and
+  its tools, lld 19, LLVM 19 with its libraries and tools, and libc++,
+  libc++abi and libunwind 19); with the six of LLVM 21 that clang 21
+  adds, `libc++-21-dev`, `libc++1`, `libc++abi-21-dev`, `libc++abi1`,
+  `libclang-21-dev` and `lld-21`, from the apt.llvm.org build of the
+  fourteen packages of LLVM 21 the image already held. No other package
+  changed.
+- Without the removed packages' files and with the added ones', and dpkg's
+  records of each. LLVM 21's libc++ packages hold their libraries in
+  `/usr/lib/x86_64-linux-gnu`, where LLVM 19's held links into
+  `/usr/lib/llvm-19/lib`, and `/usr/include/c++/v1` links to LLVM 21's
+  headers.
+- The builds of libc++ and libc++abi for each sanitizer, from the LLVM
+  21.1.8 sources. For MSan, with libc++experimental and libunwind, static
+  libraries under `/usr/lib/llvm-21/lib/msan`, in place of those under
+  `/usr/lib/llvm-19/lib/msan`. For TSan, under `/usr/lib/llvm-21/lib/tsan`,
+  and for ASan with UBSan, under `/usr/lib/llvm-21/lib/asan`, shared
+  libraries: in each directory `libc++.so`, `libc++.so.1`,
+  `libc++.so.1.0`, `libc++abi.so`, `libc++abi.so.1` and
+  `libc++abi.so.1.0`, each library recording `$ORIGIN` as its only
+  run-time path. Under `/usr/local/include/c++/v1-asan`, a copy of LLVM
+  21's headers with the `__config_site` of the build for ASan with UBSan,
+  which differs from LLVM 21's in `_LIBCPP_INSTRUMENTED_WITH_ASAN` alone.
+- `/usr/bin/clang`, `/usr/bin/clang++` and `/usr/bin/ld.lld` link to the
+  names of version 21. Without `/etc/apt/sources.list.d/llvm-19.list` and
+  the record `update-binfmts` wrote for `llvm-19-runtime`.
+- Without golangci-lint's list of versions in Go's module cache, the file
+  `list` in `/root/go/pkg/mod/cache/download/github.com/golangci/`
+  `golangci-lint/v2/@v`, which named v2.15.0 alone. To look up whether the
+  version asked for is retracted and whether golangci-lint is deprecated,
+  `go install` fetches the go.mod and metadata of its latest version, and
+  writes the list from the versions whose go.mod it holds. Since
+  golangci-lint v2.16.0 was published on 2026-12-09, a build made since
+  then by the earlier recipe holds v2.16.0's go.mod and metadata as well;
+  the recipe now removes them, with the list, so that the image does not
+  depend on the day of its build.
+- The records of these changes: dpkg's `status` and `status-old`, apt's
+  `extended_states` and the linker's cache.

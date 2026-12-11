@@ -24,9 +24,10 @@
 # Every action runs in the image image.bzl names by digest, the one the
 # consumers run Bazel in, so that the executors and the client cannot run
 # different images. The client configures the toolchain inside that image
-# (`--repo_env=CC=gcc-14`, or clang-19 under `--config=clang`, and the
-# memory sanitizer's libc++ under /usr/lib/llvm-19), so the executors must
-# have the same paths.
+# (`--repo_env=CC=gcc-14`, or clang-21 and its libc++ under
+# `--config=clang-compiler`, and the libc++ built for each sanitizer under
+# /usr/lib/llvm-21 and /usr/local/include/c++/v1-asan), so the executors
+# must have the same paths.
 
 load("//:image.bzl", "IMAGE_AMD64")
 

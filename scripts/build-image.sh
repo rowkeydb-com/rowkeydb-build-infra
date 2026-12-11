@@ -130,7 +130,7 @@ if [ -n "${IMAGE_INPUTS:-}" ]; then
 fi
 docker buildx build --builder "$builder" \
     --platform linux/amd64 \
-    --target msan \
+    --target sanitizers \
     --no-cache \
     --provenance=false \
     --sbom=false \

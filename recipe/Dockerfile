@@ -20,13 +20,15 @@
 # later changes: the MSan libraries built from the compiler's own LLVM
 # release, gcov and cpp from the same GCC as gcc and g++, and the Go the
 # consumers' Bazel builds use; from release v0.11.0, the linker lld, from
-# the same apt.llvm.org build as clang; and, from release v0.12.0, the
-# removal of maven, the JDK, the Java trust store and the Maven repository
-# of the HBase tests, which no consumer's build uses, with systemd and
-# dbus, which only the JDK's packages brought in, and binfmt-support in
-# systemd's place among the packages llvm's runtime recommends. Build it
-# only with scripts/build-image.sh, which pins the builder and its
-# settings.
+# the same apt.llvm.org build as clang; from release v0.12.0, the removal
+# of maven, the JDK, the Java trust store and the Maven repository of the
+# HBase tests, which no consumer's build uses, with systemd and dbus,
+# which only the JDK's packages brought in, and binfmt-support in
+# systemd's place among the packages llvm's runtime recommends; and, from
+# release v0.15.0, clang, lld and libc++ of LLVM 21 in place of LLVM 19's,
+# with libc++ and libc++abi of LLVM 21 built for MSan, TSan, and ASan with
+# UBSan. Build it only with scripts/build-image.sh, which pins the builder
+# and its settings.
 
 # The versions of the compilers and of the tools the recipe downloads,
 # each download beside its SHA-256. golangci-lint, which Go builds, is
@@ -43,7 +45,7 @@
 # that is not true or false; the recipe runs trivy only with --version.
 ARG UBUNTU_SNAPSHOT=20261001T055000Z
 ARG GCC_VERSION=14
-ARG CLANG_VERSION=19
+ARG CLANG_VERSION=21
 ARG CLANG_TOOLS_VERSION=21
 ARG BAZELISK_VERSION=1.19.0
 ARG BAZELISK_SHA256=d28b588ac0916abd6bf02defb5433f6eddf7cba35ffa808eabb65a44aab226f7
@@ -64,8 +66,8 @@ ARG TFLINT_SHA256=cca9d13e2e1d7a2c627af60ff899a3c9b74212899416aeb96ec764d2ef9545
 ARG TRIVY_VERSION=0.74.0
 ARG TRIVY_SHA256=2ae6fe3ee734b7fdf11335663e18c75ea12dccc76062f09f164a3b0f8be4371a
 ARG GOLANGCI_LINT_VERSION=2.15.0
-ARG MSAN_LLVM_VERSION=19.1.7
-ARG MSAN_LLVM_SHA256=82401fea7b79d0078043f7598b835284d6650a75b93e64b6f761ea7b63097501
+ARG SANITIZER_LLVM_VERSION=21.1.8
+ARG SANITIZER_LLVM_SHA256=4633a23617fa31a3ea51242586ea7fb1da7140e426bd62fc164261fe036aa142
 
 # ubuntu:noble-20260911, linux/amd64.
 FROM ubuntu:24.04@sha256:496754492fb28b4d3049432f2ca787449331e23fb14f0dd3fffea86bf5a93eb4 AS base
@@ -138,23 +140,24 @@ RUN : "${SOURCE_DATE_EPOCH:?is not set}" \
 
 # This repository's release that holds the input no other place is sure to
 # keep: the apt.llvm.org packages. A published release takes no new file,
-# so when lld joined the packages they were copied, with it, into this
-# release from image-inputs-20261001.
-ARG LLVM_INPUTS=https://github.com/rowkeydb-com/rowkeydb-build-infra/releases/download/image-inputs-20261115
+# so when clang 21 replaced clang 19 the packages of LLVM 21 were copied
+# into this release from image-inputs-20261115, with the six that clang 21
+# adds.
+ARG LLVM_INPUTS=https://github.com/rowkeydb-com/rowkeydb-build-infra/releases/download/image-inputs-20261211
 
-# clang 19, and clang-tidy and clang-format 21: the builds of apt.llvm.org
-# the adopted image holds; and lld 19, from clang 19's build. apt.llvm.org
+# clang, lld, clang-tidy and clang-format 21: the build of apt.llvm.org
+# whose clang-tidy and clang-format the adopted image holds. apt.llvm.org
 # keeps only its latest build of a version, so the packages are kept with
 # their checksums in the release LLVM_INPUTS names; their Ubuntu
 # dependencies come from the snapshot. apt marks the
 # packages it installs from files as asked for; marked as dependencies
 # afterwards, they would be recorded after the others, in an order
 # different from the adopted image's. So every package is installed as a
-# dependency, and the seven the adopted recipe asked for, with lld, are
-# then marked as asked for. lld's package names its linker in /usr/bin
-# only with its version; GCC looks for the linker -fuse-ld=lld names as
-# ld.lld on its search path, so the name without the version is linked
-# to it, as clang's is.
+# dependency, and the seven the adopted recipe asked for, at version 21
+# where it named 19, are then marked as asked for, with lld. lld's package
+# names its linker in /usr/bin only with its version; GCC looks for the
+# linker -fuse-ld=lld names as ld.lld on its search path, so the name
+# without the version is linked to it, as clang's is.
 ARG CLANG_VERSION
 ARG CLANG_TOOLS_VERSION
 RUN --mount=type=bind,source=recipe/llvm-debs.sha256,target=/tmp/llvm-debs.sha256 \
@@ -264,12 +267,18 @@ RUN curl -fsSL -o /tmp/trivy.tar.gz "https://github.com/aquasecurity/trivy/relea
 
 # Go's module proxy and checksum database fix the sources of every module.
 # Go's build cache, its usage counters and its copies of the checksum
-# database's state at the time of the build are removed.
+# database's state at the time of the build are removed. So are the files
+# go install fetches to look up whether the version asked for is retracted
+# and whether golangci-lint is deprecated: the go.mod and metadata of its
+# latest version, whichever that is on the day of the build, and the list
+# of versions Go writes from the go.mod files it holds.
 ARG GOLANGCI_LINT_VERSION
 RUN /usr/local/go/bin/go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v${GOLANGCI_LINT_VERSION}" \
     && mv /root/go/bin/golangci-lint /usr/local/bin/ \
     && rm -rf /root/.cache/go-build /root/.config/go/telemetry /root/go/pkg/sumdb \
-        /root/go/pkg/mod/cache/download/sumdb
+        /root/go/pkg/mod/cache/download/sumdb \
+    && find /root/go/pkg/mod/cache/download/github.com/golangci/golangci-lint/v2/@v \
+        -type f ! -name "v${GOLANGCI_LINT_VERSION}.*" -delete
 
 # The Python tools. Every package is downloaded first and checked against
 # its hash, then installed from those files alone, naming the packages the
@@ -319,27 +328,54 @@ RUN USE_BAZEL_VERSION="$(cat /workspace/.bazelversion)" \
     && rm -rf /root/.config/go/telemetry \
         /root/.terraform.d/checkpoint_cache /root/.terraform.d/checkpoint_signature
 
-# apt.llvm.org's repository as the adopted image lists it, written after
-# the last apt step so that no step reads it.
+# apt.llvm.org's repository of LLVM 21, as the adopted image lists it,
+# written after the last apt step so that no step reads it.
 COPY --chmod=644 recipe/files/llvm-archive-keyring.gpg /usr/share/keyrings/llvm-archive-keyring.gpg
-COPY --chmod=644 recipe/files/llvm-19.list recipe/files/llvm-21.list /etc/apt/sources.list.d/
+COPY --chmod=644 recipe/files/llvm-21.list /etc/apt/sources.list.d/
 
 # ---------------------------------------------------------
-# MSan stage: the base, and libc++, libc++abi and libunwind built for MSan
+# Sanitizer stage: the base, and libc++ and libc++abi built for
+# MemorySanitizer, ThreadSanitizer, and AddressSanitizer with
+# UndefinedBehaviorSanitizer
 # ---------------------------------------------------------
-FROM base AS msan
+FROM base AS sanitizers
 # Given to the compiler, which takes __DATE__ and __TIME__ from it.
 ARG SOURCE_DATE_EPOCH
 ARG BUILD_CPUS=8
 ARG CLANG_VERSION
-ARG MSAN_LLVM_VERSION
-ARG MSAN_LLVM_SHA256
+ARG SANITIZER_LLVM_VERSION
+ARG SANITIZER_LLVM_SHA256
 
 # Built under /workspace, as the adopted recipe did: the libraries record
-# the paths of their sources.
-RUN source="llvm-project-${MSAN_LLVM_VERSION}.src" \
-    && curl -fsSL -o "${source}.tar.xz" "https://github.com/llvm/llvm-project/releases/download/llvmorg-${MSAN_LLVM_VERSION}/${source}.tar.xz" \
-    && echo "${MSAN_LLVM_SHA256}  ${source}.tar.xz" | sha256sum -c - \
+# the paths of their sources. The sources are fetched once, for the three
+# builds.
+#
+# MemorySanitizer's libraries are static, with libunwind, as before.
+# ThreadSanitizer's and AddressSanitizer's are shared: Bazel gives the
+# target's link options to every link, each shared library of a test
+# included, so a static libc++ would be copied into each of them, and
+# AddressSanitizer reports a global that two modules of one process
+# define. libc++abi unwinds with the system's unwinder, as the image's
+# libc++ does and as LLVM's own build of libc++ for ThreadSanitizer does.
+# Each library records one run-time path, $ORIGIN, its own directory, so
+# that libc++ loads the libc++abi beside it and never the image's. They
+# are copied from the build directory, not installed, so they are linked
+# with that path directly: the path CMake records in the build directory
+# ends in an empty entry, which the loader reads as the current directory,
+# and only installation rewrites it. The image's build fails if either
+# libc++ records any other path.
+#
+# Each build's __config_site is compared with the image's, which the
+# targets are compiled against: a library configured otherwise than the
+# headers fails the image's build. The build for AddressSanitizer differs
+# in one line, _LIBCPP_INSTRUMENTED_WITH_ASAN, which libc++ sets itself
+# when it is built for AddressSanitizer and which annotates std::string.
+# The targets built for it are compiled against a copy of the image's
+# headers that differs in that line alone, under /usr/local/include, one of
+# the compiler's own directories, which Bazel accepts headers from.
+RUN source="llvm-project-${SANITIZER_LLVM_VERSION}.src" \
+    && curl -fsSL -o "${source}.tar.xz" "https://github.com/llvm/llvm-project/releases/download/llvmorg-${SANITIZER_LLVM_VERSION}/${source}.tar.xz" \
+    && echo "${SANITIZER_LLVM_SHA256}  ${source}.tar.xz" | sha256sum -c - \
     && tar -xf "${source}.tar.xz" \
     && cd "${source}/runtimes" \
     && cmake -B build \
@@ -357,5 +393,54 @@ RUN source="llvm-project-${MSAN_LLVM_VERSION}.src" \
     && ninja -j "${BUILD_CPUS}" -C build cxx cxx_experimental cxxabi unwind \
     && mkdir -p "/usr/lib/llvm-${CLANG_VERSION}/lib/msan" \
     && cp build/lib/libc++.a build/lib/libc++abi.a build/lib/libunwind.a build/lib/libc++experimental.a "/usr/lib/llvm-${CLANG_VERSION}/lib/msan/" \
+    && cmp build/include/c++/v1/__config_site \
+        "/usr/lib/llvm-${CLANG_VERSION}/include/c++/v1/__config_site" \
+    && cmake -B build-tsan \
+        -G Ninja \
+        -DCMAKE_C_COMPILER="clang-${CLANG_VERSION}" \
+        -DCMAKE_CXX_COMPILER="clang++-${CLANG_VERSION}" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DLLVM_USE_SANITIZER=Thread \
+        -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi" \
+        -DLIBCXXABI_USE_LLVM_UNWINDER=OFF \
+        -DLIBCXX_ENABLE_STATIC=OFF \
+        -DLIBCXXABI_ENABLE_STATIC=OFF \
+        -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+        -DCMAKE_INSTALL_RPATH='$ORIGIN' \
+    && ninja -j "${BUILD_CPUS}" -C build-tsan cxx cxxabi \
+    && cmp build-tsan/include/c++/v1/__config_site \
+        "/usr/lib/llvm-${CLANG_VERSION}/include/c++/v1/__config_site" \
+    && readelf -d build-tsan/lib/libc++.so.1 \
+        | grep -qF 'Library runpath: [$ORIGIN]' \
+    && mkdir -p "/usr/lib/llvm-${CLANG_VERSION}/lib/tsan" \
+    && cp -P build-tsan/lib/libc++.so* build-tsan/lib/libc++abi.so* \
+        "/usr/lib/llvm-${CLANG_VERSION}/lib/tsan/" \
+    && cmake -B build-asan \
+        -G Ninja \
+        -DCMAKE_C_COMPILER="clang-${CLANG_VERSION}" \
+        -DCMAKE_CXX_COMPILER="clang++-${CLANG_VERSION}" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DLLVM_USE_SANITIZER="Address;Undefined" \
+        -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi" \
+        -DLIBCXXABI_USE_LLVM_UNWINDER=OFF \
+        -DLIBCXX_ENABLE_STATIC=OFF \
+        -DLIBCXXABI_ENABLE_STATIC=OFF \
+        -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+        -DCMAKE_INSTALL_RPATH='$ORIGIN' \
+    && ninja -j "${BUILD_CPUS}" -C build-asan cxx cxxabi \
+    && grep -qx '#define _LIBCPP_INSTRUMENTED_WITH_ASAN 1' \
+        build-asan/include/c++/v1/__config_site \
+    && sed 's/\(_LIBCPP_INSTRUMENTED_WITH_ASAN\) 1$/\1 0/' \
+        build-asan/include/c++/v1/__config_site \
+        | cmp - "/usr/lib/llvm-${CLANG_VERSION}/include/c++/v1/__config_site" \
+    && readelf -d build-asan/lib/libc++.so.1 \
+        | grep -qF 'Library runpath: [$ORIGIN]' \
+    && mkdir -p "/usr/lib/llvm-${CLANG_VERSION}/lib/asan" /usr/local/include/c++ \
+    && cp -P build-asan/lib/libc++.so* build-asan/lib/libc++abi.so* \
+        "/usr/lib/llvm-${CLANG_VERSION}/lib/asan/" \
+    && cp -R "/usr/lib/llvm-${CLANG_VERSION}/include/c++/v1" \
+        /usr/local/include/c++/v1-asan \
+    && cp build-asan/include/c++/v1/__config_site \
+        /usr/local/include/c++/v1-asan/__config_site \
     && cd ../.. \
     && rm -rf "${source}" "${source}.tar.xz"

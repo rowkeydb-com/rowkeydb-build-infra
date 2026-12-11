@@ -51,7 +51,7 @@ build --enable_platform_specific_config
 
 # Build with GCC on Linux, rather than with whichever compiler Bazel finds
 # first; clang is also installed in the image. The sanitizer configurations
-# use clang instead, through --config=clang.
+# use clang instead, through --config=clang-compiler.
 build:linux --repo_env=CC=gcc-14
 build:linux --repo_env=CXX=g++-14
 
@@ -197,31 +197,67 @@ build:debug --compilation_mode=dbg
 build:amd64 --copt=-march=x86-64-v3
 build:amd64 --copt=-mpclmul
 
-# --config libcxx: Compile and link using libc++.
-build:libcxx --cxxopt=-stdlib=libc++
-build:libcxx --linkopt=-stdlib=libc++
-build:libcxx --linkopt=-lc++
-build:libcxx --linkopt=-lc++abi
-
 # Sanitizers: built with clang because of GCC bug #71962 (constexpr pointer
 # comparisons with -fsanitize=undefined). The sanitizer configurations
-# include --config=clang, below.
+# include --config=clang-compiler and link a libc++ built for their
+# sanitizer, below.
 
-# --config clang: the clang toolchain and the compile-time thread-safety
-# analysis. -Wthread-safety checks ABSL_GUARDED_BY, ABSL_LOCKS_REQUIRED,
+# --config clang-compiler: the clang toolchain and the compile-time
+# thread-safety analysis, with the tools built for the host compiled and
+# linked against LLVM's C++ standard library, libc++, of the same release.
+# The target's headers and links are left to the configuration that
+# includes this one, since the sanitizer configurations link a libc++ built
+# for their sanitizer in place of the image's, and asan-ubsan compiles
+# against headers of its own, under -nostdinc++, beside which clang reports
+# -stdlib=libc++ as an unused argument, an error under -Werror.
+#
+# Clang compiles against libc++, not against GCC 14's libstdc++, which the
+# release build, compiled by GCC, still uses and tests. In C++23 mode clang
+# 21 defines __cpp_explicit_this_parameter, and libstdc++ 14.2, the version
+# in Ubuntu 24.04, then defines std::bind_front's call operator with
+# std::forward_like, whose return type is deduced. Clang treats
+# std::forward_like as a built-in and cannot deduce that type (LLVM issue
+# 101614), so a std::bind_front object cannot be converted to std::function
+# or absl::AnyInvocable, and gRPC does not compile. libstdc++ 14.3.0
+# corrects this; libc++ 21's std::bind_front does not use std::forward_like.
+#
+# -Wthread-safety checks ABSL_GUARDED_BY, ABSL_LOCKS_REQUIRED,
 # ABSL_LOCKS_EXCLUDED and the related annotations while compiling, but not
 # ABSL_ACQUIRED_BEFORE and ABSL_ACQUIRED_AFTER: -Wthread-safety-beta checks
 # those, at each place where a function takes a lock while it holds another
-# whose order they declare. -Werror=thread-safety makes a violation of
-# either fail the build. Neither follows a call through a function object,
-# such as a std::function, whose body is analysed without its caller's
-# locks. `bazel build --config=clang //...` checks the annotations without
-# a sanitizer's cost.
-build:clang --repo_env=CC=clang-19
-build:clang --repo_env=CXX=clang++-19
-build:clang --cxxopt=-Wthread-safety
-build:clang --cxxopt=-Wthread-safety-beta
-build:clang --cxxopt=-Werror=thread-safety
+# whose order they declare. -Wthread-safety-pointer checks that a pointer
+# to a guarded variable is passed to a function, or returned, only while
+# its lock is held; what is later done through the pointer is not checked.
+# -Werror=thread-safety makes a violation found by either of the first two
+# fail the build, since the group thread-safety holds the diagnostics of
+# lock order, and -Werror, which the Linux options above set, one found by
+# the third. None follows a call through a function object, such as a
+# std::function, whose body is analysed without its caller's locks.
+# `bazel build --config=clang //...` checks the annotations without a
+# sanitizer's cost.
+#
+# Bazel links with clang-21, the C driver, which adds no C++ library of its
+# own. The toolchain adds -lstdc++, under --as-needed, after the link
+# options given here. -lc++ and -lc++abi come first, so every symbol they
+# define resolves to them, and libstdc++, which then supplies none, is left
+# out. -lc++ names a linker script that links libc++.so.1 and libc++abi;
+# both libraries are in the image, in /usr/lib/x86_64-linux-gnu.
+build:clang-compiler --repo_env=CC=clang-21
+build:clang-compiler --repo_env=CXX=clang++-21
+build:clang-compiler --host_cxxopt=-stdlib=libc++
+build:clang-compiler --host_linkopt=-lc++
+build:clang-compiler --host_linkopt=-lc++abi
+build:clang-compiler --cxxopt=-Wthread-safety
+build:clang-compiler --cxxopt=-Wthread-safety-beta
+build:clang-compiler --cxxopt=-Wthread-safety-pointer
+build:clang-compiler --cxxopt=-Werror=thread-safety
+
+# --config clang: --config=clang-compiler, with every compilation and link
+# of the target made against libc++.
+build:clang --config=clang-compiler
+build:clang --cxxopt=-stdlib=libc++
+build:clang --linkopt=-lc++
+build:clang --linkopt=-lc++abi
 
 # --config sanitizer: Common settings for all sanitizers.
 # Optimize at -O2 in fastbuild mode (-U_FORTIFY_SOURCE, assertions kept) while
@@ -247,10 +283,13 @@ build:asan --config=sanitizer
 build:asan --copt=-fsanitize=address
 build:asan --linkopt=-fsanitize=address
 # Annotate std::vector for AddressSanitizer, so that an access to its unused
-# capacity is reported. libstdc++ requires _GLIBCXX_SANITIZE_VECTOR to have
-# the same value in every translation unit that creates, destroys or
-# modifies a vector, so it is set here, for every compilation of an ASan
-# build, third-party code included.
+# capacity is reported. This concerns libstdc++, which --config=asan alone
+# uses, since it compiles with GCC. libstdc++ requires
+# _GLIBCXX_SANITIZE_VECTOR to have the same value in every translation unit
+# that creates, destroys or modifies a vector, so it is set here, for every
+# compilation of an ASan build, third-party code included. libc++, which
+# --config=asan-ubsan compiles against, ignores it: libc++ annotates
+# std::vector and std::deque itself whenever AddressSanitizer is on.
 build:asan --cxxopt=-D_GLIBCXX_SANITIZE_VECTOR
 # The sanitizers' run-time options are given to the tests, not to every
 # action, so that no compilation's key holds them. Every sanitizer's
@@ -261,34 +300,71 @@ build:asan --cxxopt=-D_GLIBCXX_SANITIZE_VECTOR
 test:asan --test_env=ASAN_OPTIONS=detect_leaks=1:color=always:log_path=stdout
 test:asan --test_env=LSAN_OPTIONS=report_objects=1:log_path=stdout
 
-# --config tsan: Thread Sanitizer
+# --config tsan: ThreadSanitizer. It takes --config=clang-compiler, not
+# --config=clang, and links the libc++ and libc++abi built for
+# ThreadSanitizer, which are shared libraries in /usr/lib/llvm-21/lib/tsan:
+# ThreadSanitizer sees only the synchronisation of instrumented code, and
+# the image's libc++ does part of std::shared_ptr's counting and the
+# completion of std::call_once inside the library. The image's libc++
+# headers serve, since that build's configuration equals theirs. Bazel
+# links with clang-21, the C driver, which links ThreadSanitizer's run-time
+# library for C alone; -fsanitize-link-c++-runtime links its part for C++
+# as well, which replaces operator new and delete.
 build:tsan --config=sanitizer
-build:tsan --config=clang
+build:tsan --config=clang-compiler
+build:tsan --cxxopt=-stdlib=libc++
 build:tsan --copt=-fsanitize=thread
 build:tsan --linkopt=-fsanitize=thread
+build:tsan --linkopt=-fsanitize-link-c++-runtime
+build:tsan --linkopt=-L/usr/lib/llvm-21/lib/tsan
+build:tsan --linkopt=-lc++
+build:tsan --linkopt=-lc++abi
+build:tsan --linkopt=-Wl,-rpath,/usr/lib/llvm-21/lib/tsan
 test:tsan --test_env=TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:report_atomic_races=0:log_path=stdout
 
-# --config asan-ubsan: Combined Address Sanitizer and UBSan
-# Excludes vptr checks (would need instrumented C++ runtime).
+# --config asan-ubsan: AddressSanitizer and UndefinedBehaviorSanitizer. It
+# takes --config=clang-compiler, not --config=clang, and compiles and links
+# against the libc++ built for both. Its headers, in
+# /usr/local/include/c++/v1-asan, differ from the image's only in
+# _LIBCPP_INSTRUMENTED_WITH_ASAN, which annotates std::string. Its
+# libraries are shared, in /usr/lib/llvm-21/lib/asan, because
+# AddressSanitizer reports a global that two modules of one process define.
+# -fsanitize-link-c++-runtime links the sanitizers' run-time library for
+# C++, which replaces operator new and delete, as for tsan above.
+# UBSan's vptr check needs run-time type information, which every
+# compilation is built without (-fno-rtti, above); clang refuses the check
+# with -fno-rtti, and -fno-sanitize=vptr keeps it off where a consumer turns
+# RTTI on for a dependency.
 build:asan-ubsan --config=asan
-build:asan-ubsan --config=clang
+build:asan-ubsan --config=clang-compiler
 build:asan-ubsan --copt=-fsanitize=undefined
 build:asan-ubsan --copt=-fno-sanitize=vptr
 build:asan-ubsan --linkopt=-fsanitize=undefined
 build:asan-ubsan --linkopt=-fno-sanitize=vptr
+build:asan-ubsan --cxxopt=-nostdinc++
+build:asan-ubsan --cxxopt=-isystem/usr/local/include/c++/v1-asan
+build:asan-ubsan --linkopt=-fsanitize-link-c++-runtime
+build:asan-ubsan --linkopt=-L/usr/lib/llvm-21/lib/asan
+build:asan-ubsan --linkopt=-lc++
+build:asan-ubsan --linkopt=-lc++abi
+build:asan-ubsan --linkopt=-Wl,-rpath,/usr/lib/llvm-21/lib/asan
 test:asan-ubsan --test_env=UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1:log_path=stdout
 
 # --config msan: Memory Sanitizer (requires instrumented libc++).
 # Instrument memory, track the allocation origins of uninitialized values
 # (level 1, without intermediate store chaining), and detect use after
-# destruction. Optimization (-O2) comes from --config=sanitizer.
+# destruction. Optimization (-O2) comes from --config=sanitizer. It takes
+# --config=clang-compiler, not --config=clang, so that the only libc++ it
+# links is the instrumented one, below.
 build:msan --config=sanitizer
-build:msan --config=clang
+build:msan --config=clang-compiler
 build:msan --copt=-fsanitize=memory
 build:msan --copt=-fsanitize-memory-track-origins=1
 build:msan --copt=-fsanitize-memory-use-after-dtor
 build:msan --cxxopt=-std=c++23
 build:msan --linkopt=-fsanitize=memory
+# MemorySanitizer's run-time library for C++, as for tsan above.
+build:msan --linkopt=-fsanitize-link-c++-runtime
 test:msan --test_env=MSAN_OPTIONS=poison_in_dtor=1:log_path=stdout
 
 # Compile and link against libc++ instead of the default libstdc++.
@@ -296,19 +372,19 @@ build:msan --cxxopt=-stdlib=libc++
 build:msan --linkopt=-stdlib=libc++
 
 # Point the compiler and linker to the image's MSan-instrumented libc++.
-build:msan --cxxopt=-isystem/usr/lib/llvm-19/include/c++/v1
-build:msan --linkopt=-L/usr/lib/llvm-19/lib/msan
+build:msan --cxxopt=-isystem/usr/lib/llvm-21/include/c++/v1
+build:msan --linkopt=-L/usr/lib/llvm-21/lib/msan
 
 # Explicitly link the C++ standard library and its ABI
 build:msan --cxxopt=-fexperimental-library
 build:msan --linkopt=-nostdlib++
-build:msan --linkopt=/usr/lib/llvm-19/lib/msan/libc++.a
-build:msan --linkopt=/usr/lib/llvm-19/lib/msan/libc++abi.a
-build:msan --linkopt=/usr/lib/llvm-19/lib/msan/libc++experimental.a
+build:msan --linkopt=/usr/lib/llvm-21/lib/msan/libc++.a
+build:msan --linkopt=/usr/lib/llvm-21/lib/msan/libc++abi.a
+build:msan --linkopt=/usr/lib/llvm-21/lib/msan/libc++experimental.a
 
 # Record the instrumented libraries' directory in the executable's run-time
 # search path.
-build:msan --linkopt=-Wl,-rpath,/usr/lib/llvm-19/lib/msan
+build:msan --linkopt=-Wl,-rpath,/usr/lib/llvm-21/lib/msan
 
 # --config clang-tidy: the aspect, and //:clang_tidy_config, which each
 # consumer keeps. The compilation it reads is Clang's, so that the
@@ -342,7 +418,7 @@ build --experimental_disk_cache_gc_max_size=50G
 # name it as well as those of remote ones. image.bzl holds the same digest
 # for the execution platforms in buildbuddy/; scripts/check.sh compares
 # them.
-build --remote_default_exec_properties=container-image=docker://ghcr.io/rowkeydb-com/rowkeydb-build-infra@sha256:471ffa4c2585a4ac4d9eb6d14841bed4fe129fa3899f3d3b9763ce1a6a54a178
+build --remote_default_exec_properties=container-image=docker://ghcr.io/rowkeydb-com/rowkeydb-build-infra@sha256:cc9f664b3e6036b303b0e8385b79440da901d429b9c7bad7eacd4aec3a96a462
 
 # When an output the build still needs has left the remote cache or the
 # disk cache, run the action that made it again, instead of starting the

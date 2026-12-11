@@ -111,7 +111,7 @@ combos = [[]] + [[n] for n in names] + [
     ["buildbuddy-msan", "msan"], ["buildbuddy", "asan-ubsan"],
     ["buildbuddy", "clang-tidy"], ["buildbuddy", "release", "lto"],
     ["laptop", "buildbuddy", "release"], ["laptop", "buildbuddy"],
-    ["clang", "asan"], ["msan", "libcxx"]]
+    ["clang", "asan"]]
 differences = collections.Counter()
 for command in CHAINS:
     for combo in combos:

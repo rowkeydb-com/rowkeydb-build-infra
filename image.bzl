@@ -25,11 +25,13 @@ and scripts) are compared with it by scripts/check.sh.
 IMAGE_REPOSITORY = "ghcr.io/rowkeydb-com/rowkeydb-build-infra"
 
 # The linux/amd64 image which scripts/build-image.sh builds from
-# recipe/Dockerfile, tagged v0.12.0. A build without any build cache, on
-# a GitHub-hosted runner, gave this digest. Its manifest differs from that
-# of the image of v0.11.0 only as manifests/README.md states: without
-# maven, the JDK and the Maven repository of the HBase tests.
-IMAGE_DIGEST_AMD64 = "sha256:471ffa4c2585a4ac4d9eb6d14841bed4fe129fa3899f3d3b9763ce1a6a54a178"
+# recipe/Dockerfile, tagged v0.15.0. Two builds without any build cache,
+# on two GitHub-hosted runners, gave this digest. Its manifest differs from
+# that of the image of v0.12.0 only as manifests/README.md states: clang,
+# lld and libc++ of LLVM 21 in place of LLVM 19's, with libc++ and
+# libc++abi of LLVM 21 built for MSan, TSan, and ASan with UBSan, and
+# without golangci-lint's list of versions in Go's module cache.
+IMAGE_DIGEST_AMD64 = "sha256:cc9f664b3e6036b303b0e8385b79440da901d429b9c7bad7eacd4aec3a96a462"
 
 # The value of the `container-image` execution property.
 IMAGE_AMD64 = "docker://" + IMAGE_REPOSITORY + "@" + IMAGE_DIGEST_AMD64

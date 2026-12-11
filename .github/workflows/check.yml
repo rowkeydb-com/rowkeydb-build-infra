@@ -29,7 +29,7 @@ jobs:
     # The image the consumers build in, so that shellcheck and the tools
     # check.sh uses are the versions it fixes, not the runner's.
     container:
-      image: ghcr.io/rowkeydb-com/rowkeydb-build-infra@sha256:471ffa4c2585a4ac4d9eb6d14841bed4fe129fa3899f3d3b9763ce1a6a54a178
+      image: ghcr.io/rowkeydb-com/rowkeydb-build-infra@sha256:cc9f664b3e6036b303b0e8385b79440da901d429b9c7bad7eacd4aec3a96a462
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -50,7 +50,7 @@ jobs:
   go:
     runs-on: ubuntu-24.04
     env:
-      IMAGE: ghcr.io/rowkeydb-com/rowkeydb-build-infra@sha256:471ffa4c2585a4ac4d9eb6d14841bed4fe129fa3899f3d3b9763ce1a6a54a178
+      IMAGE: ghcr.io/rowkeydb-com/rowkeydb-build-infra@sha256:cc9f664b3e6036b303b0e8385b79440da901d429b9c7bad7eacd4aec3a96a462
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
