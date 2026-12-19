@@ -1,0 +1,11 @@
+{
+    "homepage": "https://github.com/grpc/grpc",
+    "maintainers": [],
+    "repository": [
+        "github:grpc/grpc"
+    ],
+    "versions": [
+        "1.85.0.rowkey.1"
+    ],
+    "yanked_versions": {}
+}

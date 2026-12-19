@@ -42,7 +42,7 @@ It holds:
   and the `copts`, `features` and `defines` of its BUILD files. A line is
   added here before the consumer adds it, and removed after.
 - `registry/`: a Bazel registry for patched versions of the shared
-  modules, empty until one is needed.
+  modules.
 - `recipe/Dockerfile`: the recipe of the image `image.bzl` names, with
   every input pinned, so that two builds give the same image. The inputs
   no other place is sure to keep, apt.llvm.org's packages of LLVM 21, are
