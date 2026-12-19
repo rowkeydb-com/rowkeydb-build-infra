@@ -141,7 +141,10 @@ readonly TMP_DIR
 trap 'rm -rf "$TMP_DIR"' EXIT
 # The repositories of the images a consumer's own release publishes, each
 # after the place of its allowlist that names it and a tab, and those that
-# a reference names, one to a line. Both stay empty for --self.
+# a reference names, one to a line. With --self, the first holds the
+# repository of each image line of every allowlist, after its place, and
+# the second each of those repositories that a reference in the
+# allowlists names.
 readonly PUBLISHED="$TMP_DIR/published"
 readonly PUBLISHED_USED="$TMP_DIR/published_used"
 : > "$PUBLISHED"
