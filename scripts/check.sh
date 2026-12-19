@@ -25,7 +25,9 @@
 #       in this repository's text files, tracked or not ignored, is that
 #       image. Markdown is not read, and neither are image.bzl and the
 #       shared file, which are checked on their own, nor this script, which
-#       holds the patterns of a reference.
+#       holds the patterns of a reference. In the allowlists, the
+#       repository of an image line, of ghcr.io and not that of the image,
+#       passes as well.
 #
 #   scripts/check.sh <consumer directory>
 #       In a consumer, against the commit of this repository named in the
@@ -55,7 +57,9 @@
 #       - every file listed in bazel/build_infra/image_references holds the
 #         approved image reference, and every image reference in the
 #         consumer's text files, tracked or not ignored, Markdown apart, is
-#         the approved one.
+#         the approved one or, for a consumer on v0.9.0 or later, names a
+#         repository of an image line of its allowlist: an image that the
+#         consumer's own release publishes and in which nothing builds.
 #       For a consumer on v0.9.0 or later, also:
 #       - the import of the copy is the first option line of .bazelrc;
 #       - every later option line of .bazelrc, every override, patch and
@@ -66,6 +70,8 @@
 #         reason for each entry; an entry nothing matches is reported, and
 #         is no failure, so that a consumer can drop a line before the
 #         allowlist does;
+#       - every image line of the allowlist names a repository of ghcr.io
+#         other than that of the approved image;
 #       - MODULE.bazel names each shared module it declares by the module's
 #         own repository name;
 #       - MODULE.bazel fetches bazel_clang_tidy once, from the remote and at
@@ -133,6 +139,13 @@ fi
 TMP_DIR="$(mktemp -d)"
 readonly TMP_DIR
 trap 'rm -rf "$TMP_DIR"' EXIT
+# The repositories of the images a consumer's own release publishes, each
+# after the place of its allowlist that names it and a tab, and those that
+# a reference names, one to a line. Both stay empty for --self.
+readonly PUBLISHED="$TMP_DIR/published"
+readonly PUBLISHED_USED="$TMP_DIR/published_used"
+: > "$PUBLISHED"
+: > "$PUBLISHED_USED"
 
 # The value of a string constant assigned at the start of a line of the
 # given text of image.bzl.
@@ -152,14 +165,32 @@ references_in() {
 
 # Fails for each reference read on stdin which is not the approved one,
 # spelt exactly as approved: a host in another case names the same
-# registry, but the approved reference has one spelling.
+# registry, but the approved reference has one spelling. A reference that
+# names a repository of $PUBLISHED passes too, since nothing builds in an
+# image the consumer publishes.
 check_references() {
     local approved="$1" where="$2" reference
     while IFS= read -r reference; do
-        if [ "$reference" != "$approved" ]; then
+        if [ "$reference" != "$approved" ] && ! published "$reference"; then
             fail "$where: image reference ${reference:-(none, an expression follows)} is not $approved"
         fi
     done
+}
+
+# Whether a reference names a repository of $PUBLISHED, spelt exactly as
+# listed, alone or followed by a tag (:) or a digest (@); the repository
+# is then added to $PUBLISHED_USED.
+published() {
+    local reference="$1" repository
+    while IFS=$'\t' read -r _ repository; do
+        case "$reference" in
+            "$repository" | "$repository:"* | "$repository@"*)
+                echo "$repository" >> "$PUBLISHED_USED"
+                return 0
+                ;;
+        esac
+    done < "$PUBLISHED"
+    return 1
 }
 
 # Fails when git grep, whose exit status and standard error are given,
@@ -225,7 +256,36 @@ check_self() {
         "$INFRA_DIR/.github/workflows/check.yml" ||
         fail ".github/workflows/check.yml does not run in $repository@$digest"
     scan_references "$INFRA_DIR" "$repository@$digest" \
-        ':!image.bzl' ':!scripts/check.sh' ':!bazelrc/shared.bazelrc'
+        ':!image.bzl' ':!scripts/check.sh' ':!bazelrc/shared.bazelrc' \
+        ':!allowlists/*.tsv'
+    # In the allowlists alone, the repository of each image line passes as
+    # well.
+    local list number kind name
+    for list in "$INFRA_DIR"/allowlists/*.tsv; do
+        number=0
+        while IFS=$'\t' read -r kind name _ || [ -n "$kind" ]; do
+            number=$((number + 1))
+            if [ "$kind" = image ]; then
+                add_published "allowlists/${list##*/} line $number" "$name" \
+                    "$repository"
+            fi
+        done < "$list"
+    done
+    scan_references "$INFRA_DIR" "$repository@$digest" 'allowlists/*.tsv'
+}
+
+# Adds the repository of an image line of an allowlist, named at the given
+# place, to $PUBLISHED, unless it is not of ghcr.io or is the repository
+# of the approved image, given third.
+add_published() {
+    local where="$1" name="$2" repository="$3"
+    if [[ ! "$name" =~ ^ghcr\.io/[a-z0-9._/-]+$ ]]; then
+        fail "$where: $name is not a repository of ghcr.io"
+    elif [ "$name" = "$repository" ]; then
+        fail "$where: $name is the repository of the approved image"
+    else
+        printf '%s\t%s\n' "$where" "$name" >> "$PUBLISHED"
+    fi
 }
 
 # Reads the consumer's MODULE.bazel as Starlark and compares it, and its
@@ -260,7 +320,7 @@ check_modules() {
         "$TMP_DIR/infra_module" "$commit" \
         "$TMP_DIR/override" "$dir" "$INFRA_DIR/allowlists" "$builds" \
         <(git -C "$INFRA_DIR" show "$commit:clang_tidy.bzl" 2> /dev/null) \
-        "$go_files" <<'EOF'
+        "$go_files" "$TMP_DIR/published_entries" <<'EOF'
 import ast
 import json
 import os
@@ -268,7 +328,8 @@ import re
 import sys
 
 (module_path, lock_path, infra_path, commit, override_path, consumer_dir,
- allowlists, builds, clang_tidy_path, go_files) = sys.argv[1:]
+ allowlists, builds, clang_tidy_path, go_files,
+ published_path) = sys.argv[1:]
 FUNCTIONS = re.compile(r"^(module|bazel_dep|include|[a-z_]*_override)$")
 # The modules this repository declares under their own names, because its
 # files load from them, and which are shared modules all the same: a
@@ -279,7 +340,9 @@ OVERRIDE_KEYS = ["integrity", "module_name", "strip_prefix", "urls"]
 IMPORT = "import %workspace%/bazel/build_infra/shared.bazelrc"
 BUILD_ATTRIBUTES = {"copts", "conlyopts", "cxxopts", "features", "defines",
                     "local_defines"}
-KINDS = ("bazelrc", "module", "build")
+# An image line names the repository of an image that the consumer's own
+# release publishes; the shell part of this check reads it.
+KINDS = ("bazelrc", "module", "build", "image")
 
 
 def calls(path, label):
@@ -528,12 +591,16 @@ def own_lines(consumer, shared):
         if key in entries:
             print(f"{label} line {number} repeats line {entries[key]}")
         entries.setdefault(key, number)
+    with open(published_path, "w") as out:
+        for (kind, text), number in entries.items():
+            if kind == "image":
+                out.write(f"{label} line {number}\t{text}\n")
     items = list(dict.fromkeys(items))
     for kind, text in items:
         if (kind, text) not in entries:
             print(f"{label} does not allow this {kind} line: {text}")
     for (kind, text), number in entries.items():
-        if (kind, text) not in items:
+        if kind != "image" and (kind, text) not in items:
             print(f"note: {label} line {number} matches nothing: {text}",
                   file=sys.stderr)
 
@@ -799,7 +866,19 @@ check_consumer() {
             fi
         done < "$dir/$REFERENCES_PATH"
     fi
+    # The image lines of the allowlist, which only a consumer on v0.9.0 or
+    # later has, may name no other registry and not the build image.
+    local where name
+    if [ -f "$TMP_DIR/published_entries" ]; then
+        while IFS=$'\t' read -r where name; do
+            add_published "$where" "$name" "$repository"
+        done < "$TMP_DIR/published_entries"
+    fi
     scan_references "$dir" "$approved"
+    while IFS=$'\t' read -r where name; do
+        grep -q -x -F "$name" "$PUBLISHED_USED" ||
+            echo "note: $where matches nothing: $name" >&2
+    done < "$PUBLISHED"
 }
 
 if [ "$1" = "--self" ]; then

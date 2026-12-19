@@ -3,8 +3,11 @@
 # shared options, every override, patch and declaration of a shared module
 # in MODULE.bazel, and every copts, features and defines of a BUILD file.
 # Each entry is a kind (bazelrc, module or build), the line as check.sh
-# prints it, and the reason the consumer needs it, separated by tabs. A
-# line is added here before the consumer adds it, and removed after.
+# prints it, and the reason the consumer needs it, separated by tabs. An
+# entry of the kind image names, in place of a line, the repository of an
+# image that rowkeydb's own release publishes and in which nothing builds;
+# check.sh allows a reference to it. A line is added here before the
+# consumer adds it, and removed after.
 bazelrc	build:linux --per_file_copt=external/rocksdb.*@-fexceptions	RocksDB throws in multi_scan, memtable, string_util, write_prepared_txn_db, backup_engine and options_helper; an exception reaching -fno-exceptions code terminates.
 bazelrc	build:linux --per_file_copt=external/jemalloc.*@-fexceptions	jemalloc's C++ operator new catches std::bad_alloc to honour the throwing and non-throwing new contract.
 bazelrc	build:linux --per_file_copt=external/rocksdb.*@-frtti	RocksDB's transaction code asserts with dynamic_cast wherever NDEBUG is undefined (the default and sanitizer builds).
@@ -47,3 +50,5 @@ module	git_override zetasketch-cpp	zetasketch-cpp, the HLL++ implementation, is 
 build	BUILD.bazel: local_defines = ['ROWKEYDB_VERSION=\\"$(rowkeydb_version)\\"']	The version string rowkeydb reports, from the build setting //:rowkeydb_version.
 build	server/BUILD.bazel: local_defines = ['OS_LINUX', 'ROCKSDB_PLATFORM_POSIX']	The power-loss test includes RocksDB's internal headers for its FaultInjectionTestEnv, which test these two macros (port/port.h); the RocksDB library defines them for its own sources only.
 build	rocksdb_backend/BUILD.bazel: local_defines = ['OS_LINUX', 'ROCKSDB_PLATFORM_POSIX']	The shared database's test fails each file operation of --initialize through RocksDB's FaultInjectionTestFS, whose internal headers test these two macros (port/port.h); the RocksDB library defines them for its own sources only.
+image	ghcr.io/chanzo-dev/rowkeydb-bench-server	The image of the server and the bulk ingestion tool, which release-server.yml builds from the release binaries and pushes, and in which the benchmark runs them.
+image	ghcr.io/chanzo-dev/rowkeydb-bench-load	The image of the load generator, which release-server.yml builds from the release binary and pushes, and in which the benchmark runs it.

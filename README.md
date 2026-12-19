@@ -39,8 +39,9 @@ It holds:
 - `allowlists/`: for each consumer, its own build lines, with the reason
   for each: the option lines of its `.bazelrc` after the import, the
   overrides, patches and shared-module declarations of its `MODULE.bazel`,
-  and the `copts`, `features` and `defines` of its BUILD files. A line is
-  added here before the consumer adds it, and removed after.
+  and the `copts`, `features` and `defines` of its BUILD files, and the
+  repositories of the images its own release publishes. A line is added
+  here before the consumer adds it, and removed after.
 - `registry/`: a Bazel registry for patched versions of the shared
   modules.
 - `recipe/Dockerfile`: the recipe of the image `image.bzl` names, with
