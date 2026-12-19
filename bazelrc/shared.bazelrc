@@ -44,6 +44,12 @@ common --check_direct_dependencies=error
 # line, which overrides this.
 common --lockfile_mode=error
 
+# Look each module version up first in this repository's registry, at the
+# commit that added gRPC 1.85.0.rowkey.1 (registry/README.md), and then in
+# the central registry.
+common --registry=https://raw.githubusercontent.com/rowkeydb-com/rowkeydb-build-infra/13f6c4c75c4d1ddb618d9270fb009c3f9b0ae4f9/registry
+common --registry=https://bcr.bazel.build
+
 # Use the host-OS-specific groups (build:linux). The group is expanded at
 # the position of this option, so it stands before every other build
 # option.
